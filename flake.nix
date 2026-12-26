@@ -1,51 +1,87 @@
 {
-  description = "Experimental implementation of Cartesian cubical type theory";
+  description = "cooltt: Experimental implementation of Cartesian cubical type theory";
 
   inputs = {
-    opam-repository = {
-      url = "github:ocaml/opam-repository";
+    nixpkgs.url = "github:NixOS/nixpkgs/b1b875982b17dabde9b4a37f3e229e74913e6db3";
+    flake-utils.url = "github:numtide/flake-utils";
+
+    bantorra-src = {
+      url = "github:RedPRL/bantorra/1e78633d9a2ef7104552a24585bb8bea36d4117b";
       flake = false;
     };
-    opam-nix.url = "github:tweag/opam-nix";
-    opam-nix.inputs.opam-repository.follows = "opam-repository";
-    flake-utils.url = "github:numtide/flake-utils";
-    nixpkgs.follows = "opam-nix/nixpkgs";
+    kado-src = {
+      url = "github:RedPRL/kado/65573a1c0f14f6b09836f8ae317fda17f5900968";
+      flake = false;
+    };
   };
 
-  outputs = { self, flake-utils, opam-nix, opam-repository, nixpkgs }@inputs:
-    flake-utils.lib.eachDefaultSystem (system:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      flake-utils,
+      bantorra-src,
+      kado-src,
+    }:
+    flake-utils.lib.eachDefaultSystem (
+      system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        on = opam-nix.lib.${system};
-        localPackagesQuery = builtins.mapAttrs (_: pkgs.lib.last)
-          (on.listRepo (on.makeOpamRepo ./.));
-        devPackagesQuery = {
-          ocaml-lsp-server = "*";
-          ocp-indent = "*";
-          merlin = "*";
-        };
-        query = devPackagesQuery // {
-          ocaml-base-compiler = "*";
-        };
-        scope = on.buildDuneProject { } "cooltt" ./. query;
-        devPackages = builtins.attrValues
-          (pkgs.lib.getAttrs (builtins.attrNames devPackagesQuery) scope);
-        packages =
-          pkgs.lib.getAttrs (builtins.attrNames localPackagesQuery) scope;
-      in
-      {
-        legacyPackages = scope;
+        op = pkgs.ocamlPackages;
 
-        packages = packages // { default = packages.cooltt; };
-
-        devShells.default = pkgs.mkShell {
-          inputsFrom = builtins.attrValues packages;
-          buildInputs = devPackages ++ [
-            pkgs.fd
-            pkgs.nixpkgs-fmt
-            pkgs.pkg-config
-            pkgs.shellcheck
+        bantorra = op.buildDunePackage {
+          pname = "bantorra";
+          version = "0.1.0";
+          src = bantorra-src;
+          propagatedBuildInputs = [
+            op.bwd
+            op.yuujinchou
+            op.ezjsonm
+            op.findlib
           ];
         };
-      });
+
+        kado = op.buildDunePackage {
+          pname = "kado";
+          version = "0.0";
+          src = kado-src;
+          propagatedBuildInputs = [
+            op.bwd
+            op.ppx_deriving
+            op.uuseg
+            op.uutf
+          ];
+        };
+
+        cooltt = op.buildDunePackage {
+          pname = "cooltt";
+          version = "0.0";
+          src = ./.;
+          nativeBuildInputs = [ op.menhir ];
+          propagatedBuildInputs = [
+            op.ppx_deriving
+            bantorra
+            op.bwd
+            op.cmdliner
+            op.containers
+            op.ezjsonm
+            op.menhirLib
+            op.uuseg
+            op.uutf
+            op.yuujinchou
+            kado
+          ];
+        };
+      in
+      {
+        packages.default = cooltt;
+        devShells.default = pkgs.mkShell {
+          inputsFrom = [ cooltt ];
+          buildInputs = [
+            pkgs.fd
+            pkgs.nixpkgs-fmt
+          ];
+        };
+      }
+    );
 }
